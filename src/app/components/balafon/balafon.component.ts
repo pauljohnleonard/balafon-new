@@ -12,7 +12,14 @@ import {
 
 import { BalafonService } from '../../services/balafon.service';
 import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
-import { MatrixType, Pattern } from '../../model/model';
+import {
+  Ensemble,
+  MatrixType,
+  Pattern,
+  PatternSlot,
+  isPatternRef,
+} from '../../model/model';
+import { snapOnsets } from '../../import-onsets';
 import { SongComponent } from '../../pages/song/song.component';
 import { FormControl, AbstractControl } from '@angular/forms';
 import { skipWhile, take } from 'rxjs/operators';
@@ -22,7 +29,7 @@ import { Instrument } from '../../instrument/instrument';
 
 import { MatDialog } from '@angular/material/dialog';
 import { MatMenuTrigger } from '@angular/material/menu';
-import { deepClone } from 'lodash';
+import { cloneDeep } from 'lodash';
 
 const barmap = {
   '-': 0,
@@ -44,7 +51,7 @@ const barmap = {
   G: 16,
 };
 
-type HistoryItem = { thisHistory: any; pattern: {} };
+type HistoryItem = { thisHistory: any; pattern: {}; bpm?: number };
 @UntilDestroy()
 @Component({
   standalone: false,
@@ -55,10 +62,12 @@ type HistoryItem = { thisHistory: any; pattern: {} };
 export class BalafonComponent implements OnInit {
   @Input() ensembleComponent: SongComponent;
   @Input() pattern: Pattern;
+  @Input() slot: PatternSlot;
+  @Input() source: Ensemble | null = null;
   @ViewChild('XXXX', { static: true }) cursorrow: ElementRef;
   @ViewChild('XXXXNEXT', { static: true }) cursorrowNext: ElementRef;
   @ViewChildren('ROWS') rowElements: QueryList<ElementRef>;
-  @ViewChild(MatMenuTrigger) contextMenu: MatMenuTrigger;
+  @ViewChild('contextMenuTrigger') contextMenu: MatMenuTrigger;
 
   history = [];
 
@@ -72,6 +81,9 @@ export class BalafonComponent implements OnInit {
     'instrument',
     'pan',
     'volume',
+    'onsets',
+    'cellSeconds',
+    'barSubdivisions',
   ];
 
   contextMenuPosition = { x: '0px', y: '0px' };
@@ -118,13 +130,14 @@ export class BalafonComponent implements OnInit {
       pattern: {},
     };
     for (const key of this.thisHistoryKeys) {
-      item.thisHistory[key] = deepClone(this[key]);
+      item.thisHistory[key] = cloneDeep(this[key]);
     }
 
     for (const key of this.patternHistoryKeys) {
-      item.pattern[key] = deepClone(this.pattern[key]);
+      item.pattern[key] = cloneDeep(this.pattern[key]);
     }
 
+    item.bpm = this.ensembleService.ensemble.bpm;
     this.history.push(item);
   }
 
@@ -141,6 +154,10 @@ export class BalafonComponent implements OnInit {
       this.pattern[key] = item.pattern[key];
     }
 
+    this.pattern.matrix = this.matrix;
+    if (item.bpm != null) {
+      this.ensembleService.ensemble.bpm = item.bpm;
+    }
     this.makeRowsAndCols();
   }
 
@@ -182,9 +199,10 @@ export class BalafonComponent implements OnInit {
       row1++;
     }
     this.pattern.nBars = this.pattern.nBars - 1;
+    this.removeOnsetSpan(bar * this.pattern.ticksPerBar, this.pattern.ticksPerBar);
 
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   getRowOfBar(i: number, bar: any): any {
@@ -243,28 +261,104 @@ export class BalafonComponent implements OnInit {
   }
 
   remove() {
-    const newPatterns = this.ensembleService.ensemble.patterns.filter(
-      (pattern) => pattern !== this.pattern
-    );
+    if (!this.source && !window.confirm(this.deleteWarning())) {
+      return;
+    }
+    const slot = this.slot || this.pattern;
+    this.ensembleService.ensemble.patterns =
+      this.ensembleService.ensemble.patterns.filter((item) => item !== slot);
+    this.ensembleComponent.dirty = true;
+  }
 
-    this.ensembleService.ensemble.patterns = newPatterns;
+  deleteWarning(): string {
+    const ensemble = this.ensembleService.ensemble;
+    const index = ensemble.patterns.indexOf(this.slot || this.pattern);
+    let same = false;
+    let later = false;
+    if (ensemble?.key && index >= 0) {
+      for (const song of this.ensembleService.list || []) {
+        if (!song || song === ensemble || song.key === ensemble.key) {
+          continue;
+        }
+        for (const slot of song.patterns || []) {
+          if (!isPatternRef(slot) || slot.ref.key !== ensemble.key) {
+            continue;
+          }
+          if (slot.ref.patternKey) {
+            if (slot.ref.patternKey === this.pattern.key) {
+              same = true;
+            }
+            continue;
+          }
+          if (slot.ref.index === index) {
+            same = true;
+          } else if (slot.ref.index > index) {
+            later = true;
+          }
+        }
+      }
+    }
+    if (same) {
+      return 'Delete this part? Other songs use it, and they will lose it.';
+    }
+    if (later) {
+      return 'Delete this part? Other songs point at later parts in this song, and those links will move.';
+    }
+    return 'Delete this part? The notes will be removed from this song.';
+  }
+
+  markDirty() {
+    if (this.source) {
+      this.source.dirty = true;
+      return;
+    }
+    this.ensembleComponent.dirty = true;
   }
 
   setBarlength(len) {
     this.pattern.ticksPerBar = len;
+    const parts = this.pattern.barSubdivisions || 1;
+    if (parts >= len || len % parts !== 0) {
+      this.pattern.barSubdivisions = 1;
+    }
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
+  }
+
+  setSubdivisions(count: number) {
+    this.pattern.barSubdivisions = count;
+    this.markDirty();
+  }
+
+  get subdivisionChoices(): number[] {
+    const pulses = this.pattern?.ticksPerBar || 1;
+    const choices: number[] = [];
+    for (let count = 1; count < pulses; count += 1) {
+      if (pulses % count === 0) {
+        choices.push(count);
+      }
+    }
+    return choices;
+  }
+
+  isSubdivision(row: number): boolean {
+    const pulses = this.pattern.ticksPerBar;
+    const parts = this.pattern.barSubdivisions || 1;
+    if (parts <= 1 || parts >= pulses || pulses % parts !== 0) {
+      return false;
+    }
+    return row % pulses !== 0 && row % (pulses / parts) === 0;
   }
 
   setNBars(len) {
     this.pattern.nBars = len;
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   setStartTick() {
     this.pattern.startAt = this.contextRow;
-    this.ensembleService.ensemble.dirty = true;
+    this.markDirty();
   }
 
   async loadInstrument(val) {
@@ -306,7 +400,7 @@ export class BalafonComponent implements OnInit {
     await this.loadInstrument(this.pattern.instrument);
 
     this.instCtrl.valueChanges.subscribe(async (val) => {
-      this.ensembleComponent.dirty = true;
+      this.markDirty();
       await this.loadInstrument(val);
       this.ready = true;
     });
@@ -314,7 +408,7 @@ export class BalafonComponent implements OnInit {
     this.metaCtrl.valueChanges.subscribe(async (val) => {
       console.log('metaCtrl', val);
       this.setMetaPattern(val);
-      this.ensembleComponent.dirty = true;
+      this.markDirty();
     });
 
     this.setMetaPattern(this.pattern.metaPattern);
@@ -417,7 +511,7 @@ export class BalafonComponent implements OnInit {
     this.matrix = newMatrix;
     this.pattern.matrix = newMatrix;
     event.stopPropagation();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
     return true;
   }
 
@@ -462,6 +556,7 @@ export class BalafonComponent implements OnInit {
   }
 
   onDragEnd(evt, row, col) {
+    if (evt.button !== 0) return;
     this.dragArea.row2 = row;
     this.dragArea.col2 = col;
     console.log('dragend', row, col);
@@ -498,6 +593,63 @@ export class BalafonComponent implements OnInit {
     this.contextCol = areaBounds.col1;
   }
 
+  cutRows() {
+    const total = this.pattern.nBars * this.pattern.ticksPerBar;
+    let row1: number;
+    let row2: number;
+    if (this.dragSelection && this.dragArea) {
+      row1 = Math.min(this.dragArea.row1, this.dragArea.row2);
+      row2 = Math.max(this.dragArea.row1, this.dragArea.row2);
+    } else {
+      row1 = this.contextRow;
+      row2 = this.contextRow;
+    }
+    if (row1 == null || row2 == null) {
+      return;
+    }
+    row1 = Math.max(0, row1);
+    row2 = Math.min(total - 1, row2);
+    const count = row2 - row1 + 1;
+    if (count <= 0 || count >= total) {
+      return;
+    }
+
+    this.pushHistory();
+    this.removeOnsetSpan(row1, count);
+
+    for (let row = row1; row < total - count; row++) {
+      const source = row + count;
+      if (this.matrix[source]) {
+        this.matrix[row] = this.matrix[source];
+      } else {
+        delete this.matrix[row];
+      }
+    }
+    for (let row = total - count; row < total; row++) {
+      delete this.matrix[row];
+    }
+
+    if (typeof this.pattern.startAt === 'number') {
+      if (this.pattern.startAt > row2) {
+        this.pattern.startAt -= count;
+      } else if (this.pattern.startAt >= row1) {
+        this.pattern.startAt = row1;
+      }
+    }
+
+    this.pattern.nBars = Math.max(
+      1,
+      Math.ceil((total - count) / this.pattern.ticksPerBar)
+    );
+    if (this.pattern.startAt >= this.pattern.nBars * this.pattern.ticksPerBar) {
+      this.pattern.startAt = 0;
+    }
+
+    this.dragSelection = false;
+    this.makeRowsAndCols();
+    this.markDirty();
+  }
+
   cutArea(bounds?: { row1: number; row2: number; col1: number; col2: number }) {
     this.pushHistory();
     const areaBounds = bounds || this.getAreaBounds();
@@ -505,11 +657,12 @@ export class BalafonComponent implements OnInit {
       for (let col = areaBounds.col1; col <= areaBounds.col2; col++) {
         if (this.matrix[row] && this.matrix[row][col]) {
           delete this.matrix[row][col];
+          this.removeOnsetNote(row, col);
         }
       }
     }
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   cutContextArea() {
@@ -538,7 +691,7 @@ export class BalafonComponent implements OnInit {
       }
     }
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   pasteArea(merge: boolean = false) {
@@ -576,7 +729,7 @@ export class BalafonComponent implements OnInit {
       }
     }
     this.makeRowsAndCols();
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   inArea(row, col) {
@@ -610,14 +763,98 @@ export class BalafonComponent implements OnInit {
     return this.background[this.matrix[row][col]];
   }
 
+  doubleGrid() {
+    if (!this.pattern.onsets || !this.pattern.cellSeconds) {
+      return;
+    }
+    this.pushHistory();
+    this.pattern.cellSeconds *= 2;
+    const snapped = snapOnsets(
+      this.pattern.onsets,
+      this.pattern.cellSeconds,
+      this.pattern.ticksPerBar,
+      this.instrument ? this.instrument.notes : []
+    );
+    this.pattern.matrix = snapped.matrix;
+    this.matrix = snapped.matrix;
+    this.pattern.nBars = snapped.nBars;
+    this.ensembleService.ensemble.bpm = Math.max(
+      1,
+      Math.round(this.ensembleService.ensemble.bpm / 2)
+    );
+    this.makeRowsAndCols();
+    this.markDirty();
+  }
+
+  private noteAt(col: number): string | null {
+    if (!this.instrument || !this.instrument.notes) {
+      return null;
+    }
+    return this.instrument.notes[col] || null;
+  }
+
+  private removeOnsetNote(row: number, col: number) {
+    const name = this.noteAt(col);
+    if (!this.pattern.onsets || !name) {
+      return;
+    }
+    this.pattern.onsets = this.pattern.onsets.filter((hit) => {
+      if (hit.tick !== row) {
+        return true;
+      }
+      hit.notes = hit.notes.filter((note) => note !== name);
+      return hit.notes.length > 0;
+    });
+  }
+
+  private addOnsetNote(row: number, col: number) {
+    const name = this.noteAt(col);
+    if (!this.pattern.onsets || !this.pattern.cellSeconds || !name) {
+      return;
+    }
+    const existing = this.pattern.onsets.filter((hit) => hit.tick === row);
+    if (existing.some((hit) => hit.notes.indexOf(name) >= 0)) {
+      return;
+    }
+    if (existing.length) {
+      existing[0].notes.push(name);
+      return;
+    }
+    this.pattern.onsets.push({
+      time: row * this.pattern.cellSeconds,
+      notes: [name],
+      tick: row,
+    });
+  }
+
+  private removeOnsetSpan(row1: number, count: number) {
+    if (!this.pattern.onsets || !this.pattern.cellSeconds || count <= 0) {
+      return;
+    }
+    const row2 = row1 + count - 1;
+    const shift = count * this.pattern.cellSeconds;
+    this.pattern.onsets = this.pattern.onsets.filter((hit) => {
+      if (hit.tick == null || hit.tick < row1) {
+        return true;
+      }
+      if (hit.tick <= row2) {
+        return false;
+      }
+      hit.tick -= count;
+      hit.time = Math.max(0, hit.time - shift);
+      return true;
+    });
+  }
+
   toggle(evt, row, col): void {
     evt.stopPropagation(); // Stop the propagation of the click event
 
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
     if (this.matrix[row] && this.matrix[row][col]) {
       if (evt.shiftKey) {
         delete this.matrix[row][col];
-        if (Object.keys(this.matrix[row]).length === 0) {
+        this.removeOnsetNote(row, col);
+        if (this.matrix[row] && Object.keys(this.matrix[row]).length === 0) {
           delete this.matrix[row];
         }
       } else {
@@ -631,6 +868,7 @@ export class BalafonComponent implements OnInit {
         this.matrix[row] = {};
       }
       this.matrix[row][col] = 1;
+      this.addOnsetNote(row, col);
 
       this.playNote(col);
     }
@@ -639,13 +877,13 @@ export class BalafonComponent implements OnInit {
   volumeChange(evt) {
     this.pattern.volume = evt.value;
     this.instrument.setVolume(evt.value);
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   panChange(evt) {
     this.pattern.pan = evt.value;
     this.instrument.setPan(evt.value);
-    this.ensembleComponent.dirty = true;
+    this.markDirty();
   }
 
   playNote(col) {

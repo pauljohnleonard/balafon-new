@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Onset edit</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: #fff;
+        color: #222;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-bottom: 1px solid #ccc;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      header .meta {
+        color: #555;
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      header .spacer {
+        flex: 1;
+      }
+      button {
+        font: inherit;
+        border: 1px solid #bbb;
+        background: #fff;
+        border-radius: 6px;
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      main {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+      }
+      #list {
+        overflow: auto;
+        border-right: 1px solid #ddd;
+      }
+      .row {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 12px;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid #eee;
+        border-radius: 0;
+        padding: 7px 12px;
+        background: transparent;
+      }
+      .row .time {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #444;
+      }
+      .row.selected {
+        background: #f6d5df;
+      }
+      .row.warn {
+        background: #ffe3a3;
+      }
+      .row.warn.selected {
+        background: #f3c56b;
+      }
+      .row.now .time {
+        color: #8a1538;
+        font-weight: 700;
+      }
+      aside {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      #segment {
+        margin: 0;
+        min-height: 1.2em;
+        color: #444;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+      }
+      .grid-control {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .grid-control input {
+        width: 64px;
+        font: inherit;
+        padding: 4px 6px;
+      }
+      #grid-label,
+      #grid-hint {
+        margin: 0;
+        color: #555;
+        font-size: 13px;
+      }
+      #bars {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #bars button {
+        min-width: 52px;
+      }
+      #bars button.on {
+        background: #222;
+        color: #fff;
+        border-color: #222;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #status {
+        margin-top: auto;
+        color: #555;
+        font-size: 13px;
+      }
+      #view {
+        display: block;
+        width: 100%;
+        touch-action: none;
+        cursor: crosshair;
+        background: #fff;
+        border-bottom: 1px solid #ccc;
+      }
+      @media (max-width: 700px) {
+        main {
+          grid-template-columns: 1fr;
+          grid-template-rows: 1fr auto;
+        }
+        #list {
+          border-right: 0;
+          border-bottom: 1px solid #ddd;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Onsets</h1>
+      <span class="meta" id="source"></span>
+      <span class="spacer"></span>
+      <button id="play" type="button">Play</button>
+      <button id="play-roll" type="button" disabled>Play roll</button>
+      <button id="play-on" type="button">Play on</button>
+      <button id="stop" type="button">Stop</button>
+      <button id="save" type="button" disabled>Save</button>
+    </header>
+    <canvas id="view"></canvas>
+    <main>
+      <div id="list"></div>
+      <aside>
+        <label class="grid-control">Subdivisions
+          <input id="subdivisions" type="number" min="2" max="32" value="16" />
+        </label>
+        <button id="downbeat" type="button">Set beat 1</button>
+        <button id="double" type="button">Double grid</button>
+        <button id="align" type="button" disabled>Place at attack</button>
+        <button id="analyse" type="button" disabled>Re-analyse</button>
+        <p id="grid-label"></p>
+        <p id="grid-hint">Click a note, or click the waveform, then Set beat 1. The bar before that point is refitted, and the grid after it is synced again.</p>
+        <p id="segment"></p>
+        <div id="bars"></div>
+        <div class="actions">
+          <button id="add" type="button">Add hit after</button>
+          <button id="remove" type="button">Delete</button>
+        </div>
+        <div id="status"></div>
+      </aside>
+    </main>
+    <audio id="audio" src="/audio" preload="auto"></audio>
+    <script>
+      const NOTES = ["C0","D0","E0","G0","A0","C1","D1","E1","G1","A1","C2","D2","E2","G2"];
+      const GUTTER = 44;
+      const RULER = 18;
+      const NOTE_H = 16;
+      const WAVE_H = 96;
+      const audio = document.querySelector("#audio");
+      const view = document.querySelector("#view");
+      let doc = null;
+      let focus = 0;
+      let anchor = 0;
+      let dirty = false;
+      let stopAt = null;
+      let nowIndex = -1;
+      let duration = 0;
+      let peaks = null;
+      let samplesPerPeak = 64;
+      let viewStart = 0;
+      let viewSpan = 8;
+      let rangeStart = null;
+      let rangeEnd = null;
+      let drag = null;
+      let cells = [];
+      let downbeats = [];
+      let subdivisions = 16;
+      let corrected = false;
+      let coarsened = false;
+      let anchorTime = null;
+      let pick = null;
+      let warned = new Set();
+      let rollContext = null;
+      let rollSamples = {};
+      let rollSources = [];
+      let rollPlaying = false;
+      let rollFrom = 0;
+      let rollStartAt = 0;
+      let rollCell = -1;
+      let rollStep = 0;
+      let rollTimer = null;
+      const STEP_SIXTEENTHS = [1, 2, 3, 4, 5, 6, 7, 8, 12, 16];
+      const SEED_SIXTEENTHS = [1, 2, 3, 4];
+      const TEMPO_BLEND = 0.03;
+
+      const bars = document.querySelector("#bars");
+      for (const note of NOTES) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = note;
+        button.dataset.note = note;
+        button.addEventListener("click", () => {
+          playSample(note);
+          toggleNote(note);
+        });
+        bars.appendChild(button);
+      }
+
+      function selection() {
+        const start = Math.min(anchor, focus);
+        const end = Math.max(anchor, focus);
+        const indexes = [];
+        for (let index = start; index <= end; index += 1) indexes.push(index);
+        return indexes;
+      }
+
+      function setDirty(yes) {
+        dirty = yes;
+        document.querySelector("#save").disabled = !yes;
+      }
+
+      function render() {
+        const list = document.querySelector("#list");
+        const chosen = new Set(selection());
+        list.replaceChildren();
+        doc.onsets.forEach((onset, index) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "row" + (chosen.has(index) ? " selected" : "") + (index === nowIndex ? " now" : "") + (warned.has(index) ? " warn" : "");
+          row.dataset.index = String(index);
+          const time = document.createElement("span");
+          time.className = "time";
+          time.textContent = onset.time.toFixed(3);
+          const names = document.createElement("span");
+          names.textContent = onset.notes.length ? onset.notes.join(" ") : "—";
+          row.append(time, names);
+          row.addEventListener("click", (event) => select(index, event.shiftKey));
+          list.appendChild(row);
+        });
+        const current = doc.onsets[focus];
+        for (const button of bars.querySelectorAll("button")) {
+          button.classList.toggle("on", !!current && current.notes.includes(button.dataset.note));
+          button.disabled = !current;
+        }
+        document.querySelector("#add").disabled = !current;
+        document.querySelector("#remove").disabled = !current;
+        document.querySelector("#play").disabled = !current;
+        document.querySelector("#play-on").disabled = !current;
+        document.querySelector("#remove").textContent = selection().length > 1 ? "Delete hits" : "Delete";
+        const [start, end] = current ? segment() : [0, 0];
+        document.querySelector("#segment").textContent = current
+          ? `${start.toFixed(3)} – ${end.toFixed(3)}`
+          : "";
+        document.querySelector("#status").textContent = dirty
+          ? `${doc.onsets.length} hits, unsaved`
+          : `${doc.onsets.length} hits`;
+        const row = list.querySelector(`[data-index="${focus}"]`);
+        if (row) row.scrollIntoView({ block: "nearest" });
+        if (!cells.length) rebuildGrid();
+        document.querySelector("#double").disabled = subdivisions < 4 || cells.length < 3;
+        document.querySelector("#align").disabled = !doc.onsets.length;
+        document.querySelector("#analyse").disabled = !doc.onsets.length;
+        showGridLabel();
+        showSegment();
+        draw();
+      }
+
+      function seedSixteenth(gaps) {
+        let best = 0.12;
+        let bestScore = Infinity;
+        for (let milli = 80; milli <= 200; milli += 1) {
+          const cell = milli / 1000;
+          let err = 0;
+          let used = 0;
+          for (const gap of gaps) {
+            if (gap < 0.05 || gap > 1.2) continue;
+            used += 1;
+            let fit = Infinity;
+            for (const count of SEED_SIXTEENTHS) fit = Math.min(fit, Math.abs(gap - count * cell) / (count * cell));
+            err += fit;
+          }
+          if (used > 0 && err / used < bestScore) {
+            bestScore = err / used;
+            best = cell;
+          }
+        }
+        return best;
+      }
+
+      function cellTimes(times, length, pinStart) {
+        if (!times.length) return { times: [], step: 0.12 };
+        const gaps = [];
+        for (let index = 1; index < times.length; index += 1) gaps.push(times[index] - times[index - 1]);
+        let sixteenth = seedSixteenth(gaps);
+        const opening = sixteenth;
+        const ticks = [pinStart ? 0 : Math.max(0, Math.round(times[0] / sixteenth))];
+        for (const gap of gaps) {
+          let step = 0;
+          if (gap >= sixteenth * 0.5) {
+            let bestCost = Infinity;
+            step = STEP_SIXTEENTHS[0];
+            for (const candidate of STEP_SIXTEENTHS) {
+              const cost = Math.abs(gap / candidate - sixteenth) / sixteenth;
+              if (cost < bestCost) {
+                bestCost = cost;
+                step = candidate;
+              }
+            }
+            const implied = gap / step;
+            if (Math.abs(implied - sixteenth) / sixteenth < 0.2) {
+              sixteenth = sixteenth * (1 - TEMPO_BLEND) + implied * TEMPO_BLEND;
+            }
+          }
+          ticks.push(ticks[ticks.length - 1] + step);
+        }
+        const timeAt = new Map();
+        times.forEach((time, index) => {
+          if (!timeAt.has(ticks[index])) timeAt.set(ticks[index], time);
+        });
+        const firstTick = ticks[0];
+        const lastTick = ticks[ticks.length - 1];
+        const firstTime = timeAt.get(firstTick);
+        const built = [];
+        if (!pinStart) {
+          for (let tick = 0; tick < firstTick; tick += 1) built.push(firstTime - (firstTick - tick) * opening);
+        }
+        for (let tick = firstTick; tick <= lastTick; tick += 1) {
+          if (timeAt.has(tick)) {
+            built.push(timeAt.get(tick));
+            continue;
+          }
+          let left = tick - 1;
+          while (left > firstTick && !timeAt.has(left)) left -= 1;
+          let right = tick + 1;
+          while (right < lastTick && !timeAt.has(right)) right += 1;
+          const span = right - left;
+          const leftTime = timeAt.get(left);
+          built.push(span ? leftTime + ((tick - left) / span) * (timeAt.get(right) - leftTime) : leftTime);
+        }
+        let time = built[built.length - 1];
+        const end = Math.max(length || 0, time);
+        while (time + sixteenth <= end + 0.001 && built.length < 4000) {
+          time += sixteenth;
+          built.push(time);
+        }
+        return { times: built, step: sixteenth };
+      }
+
+      function showGridLabel() {
+        const chosen = pick
+          ? `${pick.kind === "note" ? "Note" : "Time"} ${pick.time.toFixed(3)}`
+          : "Nothing chosen";
+        document.querySelector("#grid-label").textContent = cells.length
+          ? `${chosen} · ${subdivisions} per bar · ${downbeats.length} bars`
+          : "";
+      }
+
+      function rebuildGrid() {
+        if (corrected) {
+          showGridLabel();
+          return;
+        }
+        const times = doc ? doc.onsets.map((onset) => onset.time) : [];
+        const built = cellTimes(times, duration, false);
+        cells = built.times;
+        downbeats = [];
+        const count = Math.max(2, subdivisions);
+        for (let index = 0; index < cells.length; index += count) downbeats.push(cells[index]);
+        showGridLabel();
+      }
+
+      function leadIn(mark, step) {
+        const lead = [];
+        if (!(step > 0)) return lead;
+        let time = mark - step;
+        while (time >= -0.001 && lead.length < 4000) {
+          lead.unshift(Math.max(0, time));
+          if (time <= 0) break;
+          time -= step;
+        }
+        return lead;
+      }
+
+      function applyFrom(index) {
+        const mark = downbeats[index];
+        const previous = index > 0 ? downbeats[index - 1] : null;
+        const later = doc.onsets.map((onset) => onset.time).filter((time) => time > mark + 0.01);
+        const followed = cellTimes([mark, ...later], duration, true);
+        const count = Math.max(2, subdivisions);
+        const next = previous == null
+          ? leadIn(mark, followed.step)
+          : cells.filter((time) => time < previous - 0.001);
+        if (previous != null) {
+          for (let step = 0; step < count; step += 1) next.push(previous + ((mark - previous) * step) / count);
+        }
+        next.push(...followed.times);
+        cells = next;
+        const after = [];
+        for (let tick = count; tick < followed.times.length; tick += count) after.push(followed.times[tick]);
+        downbeats = downbeats.slice(0, index + 1).concat(after);
+      }
+
+      function setDownbeat(time) {
+        if (!doc || !Number.isFinite(time)) return;
+        const mark = Math.min(duration || time, Math.max(0, time));
+        if (!downbeats.length) {
+          downbeats = [mark];
+        } else {
+          let index = 0;
+          let best = Infinity;
+          downbeats.forEach((beat, beatIndex) => {
+            const distance = Math.abs(beat - mark);
+            if (distance < best - 0.0001 || (Math.abs(distance - best) <= 0.0001 && beatIndex > index)) {
+              best = distance;
+              index = beatIndex;
+            }
+          });
+          const previous = index > 0 ? downbeats[index - 1] : null;
+          if (previous != null && mark <= previous + 0.05) return;
+          downbeats = downbeats.slice(0, index).concat([mark]);
+        }
+        anchorTime = mark;
+        corrected = true;
+        setDirty(true);
+        applyFrom(downbeats.length - 1);
+        showGridLabel();
+        draw();
+      }
+
+      function coarsenCells() {
+        const marks = downbeats.slice().sort((a, b) => a - b);
+        const bounds = [];
+        if (cells.length && (!marks.length || cells[0] < marks[0] - 0.004)) bounds.push(cells[0]);
+        bounds.push(...marks);
+        const last = cells[cells.length - 1];
+        if (!bounds.length || last > bounds[bounds.length - 1] + 0.004) bounds.push(last);
+        const next = [];
+        for (let index = 0; index < bounds.length - 1; index += 1) {
+          const start = bounds[index];
+          const stop = bounds[index + 1];
+          const inside = cells.filter((time) => time >= start - 0.001 && time < stop - 0.001);
+          const source = inside.length ? inside : [start];
+          for (let step = 0; step < source.length; step += 2) next.push(source[step]);
+        }
+        const end = bounds[bounds.length - 1];
+        if (!next.length || Math.abs(next[next.length - 1] - end) > 0.001) next.push(end);
+        return next;
+      }
+
+      function middleNotes(coarse) {
+        const found = [];
+        if (!doc) return found;
+        doc.onsets.forEach((onset, index) => {
+          let left = null;
+          let right = null;
+          for (let tick = 0; tick < coarse.length; tick += 1) {
+            if (coarse[tick] <= onset.time + 0.0005) left = coarse[tick];
+            else {
+              right = coarse[tick];
+              break;
+            }
+          }
+          if (left == null || right == null || right <= left) return;
+          const fraction = (onset.time - left) / (right - left);
+          if (Math.abs(fraction - 0.5) <= 0.15) found.push(index);
+        });
+        return found;
+      }
+
+      function doubleGrid() {
+        if (subdivisions < 4 || cells.length < 3 || !doc) return;
+        const coarse = coarsenCells();
+        const mid = middleNotes(coarse);
+        warned = new Set(mid);
+        if (mid.length) {
+          focus = mid[0];
+          anchor = mid[0];
+          reveal(doc.onsets[mid[0]].time);
+          render();
+          const count = mid.length;
+          const ok = window.confirm(
+            `${count} ${count === 1 ? "note sits" : "notes sit"} near the middle of a grid tick. Those are highlighted. Double the grid anyway?`
+          );
+          if (!ok) return;
+        }
+        cells = coarse;
+        subdivisions = Math.floor(subdivisions / 2);
+        document.querySelector("#subdivisions").value = String(subdivisions);
+        coarsened = true;
+        corrected = true;
+        setDirty(true);
+        warned = new Set();
+        showGridLabel();
+        render();
+      }
+
+      function spaceBetweenDownbeats(count) {
+        const marks = downbeats.slice().sort((a, b) => a - b);
+        if (!marks.length) return;
+        const next = [];
+        cells.filter((time) => time < marks[0] - 0.001).forEach((time) => next.push(time));
+        const tailStep = cells.length >= 2 ? Math.abs(cells[cells.length - 1] - cells[cells.length - 2]) : 0.24;
+        for (let index = 0; index < marks.length; index += 1) {
+          const start = marks[index];
+          const stop = marks[index + 1];
+          if (stop == null) {
+            next.push(start);
+            let time = start;
+            const end = Math.max(duration || 0, cells[cells.length - 1] || start);
+            while (time + tailStep <= end + 0.001 && next.length < 4000) {
+              time += tailStep;
+              next.push(time);
+            }
+            break;
+          }
+          for (let step = 0; step < count; step += 1) next.push(start + ((stop - start) * step) / count);
+        }
+        cells = next;
+      }
+
+      function nearDownbeat(time) {
+        return downbeats.some((beat) => Math.abs(beat - time) < 0.004);
+      }
+
+      function drawGrid(ctx, top, bottom, label) {
+        if (!cells.length) return;
+        ctx.save();
+        ctx.beginPath();
+        for (const time of cells) {
+          if (nearDownbeat(time) || time < viewStart || time > viewStart + viewSpan) continue;
+          const x = timeToX(time);
+          ctx.moveTo(x, top);
+          ctx.lineTo(x, bottom);
+        }
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.13)";
+        ctx.stroke();
+        ctx.beginPath();
+        downbeats.forEach((time) => {
+          if (time < viewStart || time > viewStart + viewSpan) return;
+          const x = timeToX(time);
+          ctx.moveTo(x, top);
+          ctx.lineTo(x, bottom);
+        });
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        if (label) {
+          ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+          ctx.font = "11px ui-sans-serif, system-ui, sans-serif";
+          downbeats.forEach((time, index) => {
+            if (time < viewStart || time > viewStart + viewSpan) return;
+            ctx.fillText(String(index + 1), timeToX(time) + 3, top + 12);
+          });
+        }
+        ctx.restore();
+      }
+
+      function showSegment() {
+        const label = document.querySelector("#segment");
+        if (hasRange()) {
+          const start = Math.min(rangeStart, rangeEnd);
+          const end = Math.max(rangeStart, rangeEnd);
+          label.textContent = `${start.toFixed(3)} – ${end.toFixed(3)}`;
+          return;
+        }
+        const current = doc && doc.onsets[focus];
+        if (!current) {
+          label.textContent = "";
+          return;
+        }
+        const [start, end] = segment();
+        label.textContent = `${start.toFixed(3)} – ${end.toFixed(3)}`;
+      }
+
+      function hasRange() {
+        return rangeStart != null && rangeEnd != null && Math.abs(rangeEnd - rangeStart) > 0.02;
+      }
+
+      function cellDuration(time) {
+        if (cells.length < 2) return 0.12;
+        let left = 0;
+        for (let index = 0; index < cells.length; index += 1) {
+          if (cells[index] <= time) left = index;
+          else break;
+        }
+        if (left < cells.length - 1) return cells[left + 1] - cells[left];
+        return cells[left] - cells[left - 1];
+      }
+
+      function blockEnd(index) {
+        const onset = doc.onsets[index];
+        return onset.time + cellDuration(onset.time) * 0.8;
+      }
+
+      function clampHitTime(index, time) {
+        const onset = doc.onsets[index];
+        if (!onset) return time;
+        const prev = index > 0 ? doc.onsets[index - 1].time : null;
+        const next = index < doc.onsets.length - 1 ? doc.onsets[index + 1].time : null;
+        const lo = prev == null ? 0 : prev + 0.001;
+        const hi = next == null ? (duration || time) : next - 0.001;
+        if (hi < lo) return onset.time;
+        let placed = Math.round(Math.min(hi, Math.max(lo, time)) * 1000) / 1000;
+        if (prev != null && placed <= prev) placed = Math.round((prev + 0.001) * 1000) / 1000;
+        if (next != null && placed >= next) placed = Math.round((next - 0.001) * 1000) / 1000;
+        if (placed < 0) placed = 0;
+        return placed;
+      }
+
+      async function placeAtAttack() {
+        if (!doc) return;
+        const button = document.querySelector("#align");
+        button.disabled = true;
+        document.querySelector("#status").textContent = "Finding the start of each strike…";
+        try {
+          const response = await fetch("/attack", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ onsets: doc.onsets }),
+          });
+          if (!response.ok) throw new Error(await response.text());
+          const payload = await response.json();
+          doc.onsets = payload.onsets;
+          if (pick && pick.kind === "note" && doc.onsets[focus]) pick.time = doc.onsets[focus].time;
+          setDirty(true);
+          render();
+        } catch (error) {
+          document.querySelector("#status").textContent = error.message || "Could not place the attacks";
+          button.disabled = false;
+        }
+      }
+
+      async function reanalyse() {
+        if (!doc) return;
+        const ok = window.confirm(
+          "Replace the hits on this page with a fresh transcription of the recording? The file is not changed until you save. Reload the page to return to the saved file."
+        );
+        if (!ok) return;
+        const button = document.querySelector("#analyse");
+        button.disabled = true;
+        document.querySelector("#align").disabled = true;
+        document.querySelector("#status").textContent = "Listening to the recording…";
+        try {
+          const response = await fetch("/analyse", { method: "POST" });
+          if (!response.ok) throw new Error(await response.text());
+          const payload = await response.json();
+          doc = payload;
+          doc.onsets = doc.onsets || [];
+          cells = [];
+          downbeats = [];
+          corrected = false;
+          coarsened = false;
+          anchorTime = null;
+          warned = new Set();
+          focus = 0;
+          anchor = 0;
+          pick = doc.onsets[0] ? { kind: "note", time: doc.onsets[0].time } : null;
+          setDirty(true);
+          render();
+        } catch (error) {
+          document.querySelector("#status").textContent = error.message || "Could not analyse the recording";
+          button.disabled = false;
+          document.querySelector("#align").disabled = !doc.onsets.length;
+        }
+      }
+
+      function plotWidth() {
+        return Math.max(1, view.clientWidth - GUTTER);
+      }
+
+      function timeToX(time) {
+        return GUTTER + ((time - viewStart) / viewSpan) * plotWidth();
+      }
+
+      function xToTime(x) {
+        return viewStart + ((x - GUTTER) / plotWidth()) * viewSpan;
+      }
+
+      function clampView() {
+        viewSpan = Math.min(Math.max(viewSpan, 0.25), Math.max(duration, 0.25));
+        viewStart = Math.min(Math.max(viewStart, 0), Math.max(0, duration - viewSpan));
+      }
+
+      function reveal(time) {
+        if (time < viewStart || time > viewStart + viewSpan) {
+          viewStart = time - viewSpan * 0.25;
+          clampView();
+        }
+      }
+
+      function draw() {
+        const dpr = window.devicePixelRatio || 1;
+        const width = view.clientWidth || 800;
+        const height = RULER + NOTES.length * NOTE_H + WAVE_H;
+        view.style.height = `${height}px`;
+        view.width = Math.floor(width * dpr);
+        view.height = Math.floor(height * dpr);
+        const ctx = view.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, width, height);
+        const chosen = new Set(doc ? selection() : []);
+        NOTES.forEach((note, index) => {
+          const y = RULER + (NOTES.length - 1 - index) * NOTE_H;
+          ctx.fillStyle = index % 2 ? "#f6f6f6" : "#fff";
+          ctx.fillRect(GUTTER, y, width - GUTTER, NOTE_H);
+          ctx.fillStyle = "#555";
+          ctx.font = "11px ui-sans-serif, system-ui, sans-serif";
+          ctx.fillText(note, 8, y + 12);
+        });
+        const waveTop = RULER + NOTES.length * NOTE_H;
+        drawGrid(ctx, RULER, waveTop, true);
+        if (hasRange()) {
+          const x0 = timeToX(Math.min(rangeStart, rangeEnd));
+          const x1 = timeToX(Math.max(rangeStart, rangeEnd));
+          ctx.fillStyle = "rgba(138, 21, 56, 0.12)";
+          ctx.fillRect(x0, RULER, Math.max(1, x1 - x0), height - RULER);
+        }
+        if (doc) {
+          doc.onsets.forEach((onset, index) => {
+            const x = timeToX(onset.time);
+            const x2 = timeToX(blockEnd(index));
+            const marked = chosen.has(index);
+            const warn = warned.has(index);
+            for (const note of onset.notes) {
+              const row = NOTES.indexOf(note);
+              if (row < 0) continue;
+              const y = RULER + (NOTES.length - 1 - row) * NOTE_H + 2;
+              ctx.fillStyle = warn ? "#c47b00" : marked ? "#8a1538" : "#3d5a80";
+              ctx.fillRect(x, y, Math.max(3, x2 - x), NOTE_H - 4);
+            }
+          });
+        }
+        ctx.fillStyle = "#f3f3f3";
+        ctx.fillRect(GUTTER, waveTop, width - GUTTER, WAVE_H);
+        drawWave(ctx, waveTop, width);
+        drawGrid(ctx, waveTop, height, false);
+        drawRuler(ctx, width);
+        const playhead = shownTime();
+        if (duration && playhead >= viewStart && playhead <= viewStart + viewSpan) {
+          const x = timeToX(playhead);
+          ctx.strokeStyle = "#8a1538";
+          ctx.beginPath();
+          ctx.moveTo(x, RULER);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        if (pick && pick.kind === "time" && pick.time >= viewStart && pick.time <= viewStart + viewSpan) {
+          const x = timeToX(pick.time);
+          ctx.strokeStyle = "#1d6fbf";
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, RULER);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      function drawRuler(ctx, width) {
+        ctx.fillStyle = "#eee";
+        ctx.fillRect(GUTTER, 0, width - GUTTER, RULER);
+        ctx.fillStyle = "#333";
+        ctx.font = "11px ui-monospace, monospace";
+        const step = viewSpan > 20 ? 5 : viewSpan > 8 ? 1 : viewSpan > 2 ? 0.5 : 0.1;
+        const first = Math.ceil(viewStart / step) * step;
+        for (let time = first; time < viewStart + viewSpan; time += step) {
+          const x = timeToX(time);
+          ctx.fillRect(x, RULER - 6, 1, 6);
+          ctx.fillText(time.toFixed(step < 1 ? 1 : 0), x + 3, 12);
+        }
+      }
+
+      function drawWave(ctx, top, width) {
+        if (!peaks || !duration) return;
+        const count = peaks.length / 2;
+        const from = Math.max(0, Math.floor((viewStart / duration) * count));
+        const to = Math.min(count, Math.ceil(((viewStart + viewSpan) / duration) * count));
+        ctx.strokeStyle = "#222";
+        ctx.beginPath();
+        const mid = top + WAVE_H / 2;
+        for (let x = GUTTER; x < width; x += 1) {
+          const t0 = xToTime(x);
+          const t1 = xToTime(x + 1);
+          let i0 = Math.floor((t0 / duration) * count);
+          let i1 = Math.ceil((t1 / duration) * count);
+          i0 = Math.max(from, Math.min(i0, to - 1));
+          i1 = Math.max(i0 + 1, Math.min(i1, to));
+          let min = 1;
+          let max = -1;
+          for (let i = i0; i < i1; i += 1) {
+            min = Math.min(min, peaks[i * 2]);
+            max = Math.max(max, peaks[i * 2 + 1]);
+          }
+          ctx.moveTo(x, mid - max * (WAVE_H / 2 - 2));
+          ctx.lineTo(x, mid - min * (WAVE_H / 2 - 2));
+        }
+        ctx.stroke();
+      }
+
+      function noteAt(x, y) {
+        if (x < GUTTER || y < RULER) return null;
+        const rollBottom = RULER + NOTES.length * NOTE_H;
+        if (y >= rollBottom) return null;
+        const row = NOTES.length - 1 - Math.floor((y - RULER) / NOTE_H);
+        return NOTES[row] || null;
+      }
+
+      function blockAt(x, y) {
+        const note = noteAt(x, y);
+        if (!note || !doc) return -1;
+        const time = xToTime(x);
+        for (let index = 0; index < doc.onsets.length; index += 1) {
+          const onset = doc.onsets[index];
+          if (!onset.notes.includes(note)) continue;
+          if (time >= onset.time && time <= blockEnd(index)) return index;
+        }
+        return -1;
+      }
+
+      function select(index, extend) {
+        focus = index;
+        if (!extend) anchor = index;
+        if (doc && doc.onsets[index]) {
+          pick = { kind: "note", time: doc.onsets[index].time };
+          reveal(doc.onsets[index].time);
+        }
+        render();
+      }
+
+      function segment() {
+        const indexes = selection();
+        const first = doc.onsets[indexes[0]];
+        const last = doc.onsets[indexes[indexes.length - 1]];
+        const start = Math.max(0, first.time - 0.03);
+        let end;
+        if (indexes.length > 1) {
+          end = last.time + 0.4;
+        } else {
+          const next = doc.onsets[indexes[0] + 1];
+          end = next ? Math.min(Math.max(first.time + 0.15, next.time - 0.02), first.time + 1.2) : first.time + 0.6;
+        }
+        return [start, end];
+      }
+
+      function shownTime() {
+        if (rollPlaying && rollContext) {
+          const musical = Math.max(0, rollContext.currentTime - rollStartAt);
+          if (rollCell < 0 || !(rollStep > 0) || cells.length < 2) return rollFrom + musical;
+          const pos = rollCell + musical / rollStep;
+          if (pos >= cells.length - 1) return cells[cells.length - 1];
+          const index = Math.floor(pos);
+          const frac = pos - index;
+          return cells[index] + frac * (cells[index + 1] - cells[index]);
+        }
+        return audio.currentTime;
+      }
+
+      function nearestCell(time) {
+        let best = 0;
+        let bestDist = Infinity;
+        cells.forEach((cell, index) => {
+          const distance = Math.abs(cell - time);
+          if (distance < bestDist) {
+            bestDist = distance;
+            best = index;
+          }
+        });
+        return best;
+      }
+
+      function cellAtOrBefore(time) {
+        let index = 0;
+        for (let i = 0; i < cells.length; i += 1) {
+          if (cells[i] <= time + 0.001) index = i;
+          else break;
+        }
+        return index;
+      }
+
+      function cellAtOrAfter(time) {
+        for (let i = 0; i < cells.length; i += 1) {
+          if (cells[i] >= time - 0.001) return i;
+        }
+        return Math.max(0, cells.length - 1);
+      }
+
+      function steadyStep(from, to) {
+        const widths = [];
+        const last = Math.min(cells.length - 1, Math.max(from, to));
+        for (let index = from; index < last; index += 1) {
+          const width = cells[index + 1] - cells[index];
+          if (width > 0.02) widths.push(width);
+        }
+        if (!widths.length) return cellDuration(cells[from] || 0);
+        widths.sort((a, b) => a - b);
+        return widths[Math.floor((widths.length - 1) / 2)];
+      }
+
+      function stopRoll() {
+        rollPlaying = false;
+        clearTimeout(rollTimer);
+        rollTimer = null;
+        for (const source of rollSources) {
+          try {
+            source.stop();
+          } catch (error) {
+            /* already finished */
+          }
+        }
+        rollSources = [];
+      }
+
+      function playSample(note, when) {
+        const buffer = rollSamples[note];
+        if (!buffer || !rollContext) return;
+        if (rollContext.state === "suspended") rollContext.resume();
+        const source = rollContext.createBufferSource();
+        source.buffer = buffer;
+        source.connect(rollContext.destination);
+        source.start(when == null ? rollContext.currentTime : when);
+        rollSources.push(source);
+      }
+
+      function playRoll() {
+        if (!rollContext || !doc) return;
+        audio.pause();
+        stopAt = null;
+        stopRoll();
+        if (rollContext.state === "suspended") rollContext.resume();
+        let start;
+        let end;
+        if (hasRange()) {
+          start = Math.min(rangeStart, rangeEnd);
+          end = Math.max(rangeStart, rangeEnd);
+        } else {
+          [start, end] = segment();
+        }
+        const now = rollContext.currentTime + 0.05;
+        rollStartAt = now;
+        rollPlaying = true;
+        const hits = doc.onsets.filter((onset) => onset.time >= start - 0.001 && onset.time < end);
+        let span = Math.max(0, end - start);
+        rollCell = -1;
+        rollFrom = start;
+        if (cells.length >= 2 && hits.length) {
+          let first = cellAtOrBefore(start);
+          let last = cellAtOrAfter(end);
+          const snapped = hits.map((onset) => nearestCell(onset.time));
+          snapped.forEach((index) => {
+            first = Math.min(first, index);
+            last = Math.max(last, index);
+          });
+          const step = steadyStep(first, last);
+          rollCell = first;
+          rollStep = step;
+          rollFrom = cells[first];
+          span = Math.max(step, (last - first) * step);
+          hits.forEach((onset, index) => {
+            const when = now + (snapped[index] - first) * step;
+            for (const note of onset.notes) playSample(note, when);
+          });
+        } else {
+          for (const onset of hits) {
+            const when = now + (onset.time - start);
+            for (const note of onset.notes) playSample(note, when);
+          }
+        }
+        rollTimer = setTimeout(() => {
+          rollPlaying = false;
+          draw();
+        }, span * 1000 + 80);
+        requestAnimationFrame(trackRoll);
+      }
+
+      function trackRoll() {
+        if (!rollPlaying) return;
+        markNow(shownTime());
+        draw();
+        requestAnimationFrame(trackRoll);
+      }
+
+      function play(until) {
+        stopRoll();
+        let start;
+        let end;
+        if (hasRange()) {
+          start = Math.min(rangeStart, rangeEnd);
+          end = Math.max(rangeStart, rangeEnd);
+        } else {
+          [start, end] = segment();
+        }
+        stopAt = until ? null : end;
+        audio.currentTime = start;
+        audio.play();
+      }
+
+      function toggleNote(note) {
+        const onset = doc.onsets[focus];
+        if (!onset) return;
+        const has = onset.notes.includes(note);
+        onset.notes = has ? onset.notes.filter((name) => name !== note) : NOTES.filter((name) => onset.notes.includes(name) || name === note);
+        delete onset.hz;
+        setDirty(true);
+        render();
+      }
+
+      function addHit() {
+        const onset = doc.onsets[focus];
+        if (!onset) return;
+        const next = doc.onsets[focus + 1];
+        const time = next ? Math.round(((onset.time + next.time) / 2) * 1000) / 1000 : Math.round((onset.time + 0.25) * 1000) / 1000;
+        doc.onsets.splice(focus + 1, 0, { time, notes: [] });
+        focus += 1;
+        anchor = focus;
+        setDirty(true);
+        render();
+      }
+
+      function removeHits() {
+        const indexes = selection();
+        if (!indexes.length) return;
+        doc.onsets = doc.onsets.filter((_, index) => !indexes.includes(index));
+        focus = Math.min(indexes[0], doc.onsets.length - 1);
+        anchor = Math.max(0, focus);
+        setDirty(true);
+        render();
+      }
+
+      function restoreGrid() {
+        const grid = doc && doc.grid;
+        if (!grid || !Array.isArray(grid.cells) || !grid.cells.length) return false;
+        cells = grid.cells.map(Number).filter((time) => Number.isFinite(time));
+        downbeats = Array.isArray(grid.downbeats)
+          ? grid.downbeats.map(Number).filter((time) => Number.isFinite(time))
+          : [];
+        if (!cells.length) return false;
+        subdivisions = Math.min(32, Math.max(2, Math.round(Number(grid.subdivisions)) || 16));
+        coarsened = !!grid.coarsened;
+        corrected = true;
+        document.querySelector("#subdivisions").value = String(subdivisions);
+        return true;
+      }
+
+      async function save() {
+        doc.grid = {
+          subdivisions,
+          downbeats: downbeats.slice(),
+          cells: cells.slice(),
+          coarsened,
+        };
+        const response = await fetch("/onsets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(doc),
+        });
+        if (!response.ok) {
+          document.querySelector("#status").textContent = await response.text();
+          return;
+        }
+        setDirty(false);
+        render();
+      }
+
+      function trackPlayhead() {
+        if (stopAt != null && audio.currentTime >= stopAt) {
+          audio.pause();
+          stopAt = null;
+        }
+        draw();
+        if (!audio.paused) requestAnimationFrame(trackPlayhead);
+      }
+
+      audio.addEventListener("play", () => requestAnimationFrame(trackPlayhead));
+
+      function markNow(time) {
+        if (!doc) return;
+        let index = -1;
+        for (let i = 0; i < doc.onsets.length; i += 1) {
+          if (doc.onsets[i].time <= time + 0.03) index = i;
+          else break;
+        }
+        if (index === nowIndex) return;
+        nowIndex = index;
+        document.querySelectorAll(".row.now").forEach((row) => row.classList.remove("now"));
+        const row = document.querySelector(`.row[data-index="${index}"]`);
+        if (row) {
+          row.classList.add("now");
+          row.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      audio.addEventListener("timeupdate", () => {
+        if (rollPlaying) return;
+        markNow(audio.currentTime);
+      });
+
+      function localPoint(event) {
+        const rect = view.getBoundingClientRect();
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      }
+
+      view.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        const point = localPoint(event);
+        const time = point.x < GUTTER ? viewStart + viewSpan / 2 : xToTime(point.x);
+        const ratio = (time - viewStart) / viewSpan;
+        viewSpan *= event.deltaY > 0 ? 1.15 : 1 / 1.15;
+        viewStart = time - ratio * viewSpan;
+        clampView();
+        draw();
+      }, { passive: false });
+
+      view.addEventListener("pointerdown", (event) => {
+        view.setPointerCapture(event.pointerId);
+        const point = localPoint(event);
+        const x = point.x;
+        const y = point.y;
+        const block = blockAt(x, y);
+        if (event.altKey && x >= GUTTER) {
+          const time = block >= 0 ? doc.onsets[block].time : Math.min(duration || 0, Math.max(0, xToTime(x)));
+          setDownbeat(time);
+          drag = { kind: "downbeat", x, y };
+          return;
+        }
+        if (block >= 0) {
+          drag = { kind: "block", x, y, index: block };
+          return;
+        }
+        if (y < RULER || (y >= RULER && y < RULER + NOTES.length * NOTE_H)) {
+          drag = { kind: "pan", x, start: viewStart };
+          return;
+        }
+        const time = Math.min(duration, Math.max(0, xToTime(x)));
+        drag = { kind: "select", x, y, origin: time };
+        draw();
+      });
+
+      view.addEventListener("pointermove", (event) => {
+        if (!drag) return;
+        const point = localPoint(event);
+        if (drag.kind === "pan") {
+          viewStart = drag.start - ((point.x - drag.x) / plotWidth()) * viewSpan;
+          clampView();
+          draw();
+          return;
+        }
+        if (drag.kind === "select") {
+          const time = Math.min(duration, Math.max(0, xToTime(point.x)));
+          if (Math.abs(time - drag.origin) > 0.02) {
+            rangeStart = drag.origin;
+            rangeEnd = time;
+            showSegment();
+            draw();
+          }
+          return;
+        }
+        if (drag.kind === "block" || drag.kind === "time") {
+          const moved = Math.abs(point.x - drag.x) + Math.abs(point.y - drag.y);
+          if (moved <= 4) return;
+          drag.kind = "time";
+          view.style.cursor = "ew-resize";
+          const onset = doc.onsets[drag.index];
+          if (!onset) return;
+          const time = clampHitTime(drag.index, xToTime(point.x));
+          if (time !== onset.time) {
+            onset.time = time;
+            setDirty(true);
+            const label = document.querySelector(`.row[data-index="${drag.index}"] .time`);
+            if (label) label.textContent = time.toFixed(3);
+          }
+          focus = drag.index;
+          anchor = drag.index;
+          pick = { kind: "note", time: onset.time };
+          showSegment();
+          draw();
+        }
+      });
+
+      view.addEventListener("pointerup", (event) => {
+        if (!drag) return;
+        const point = localPoint(event);
+        const moved = Math.abs(point.x - drag.x) + Math.abs(point.y - drag.y);
+        const kind = drag.kind;
+        if (kind === "time") {
+          view.style.cursor = "";
+          drag = null;
+          render();
+          return;
+        }
+        if (kind === "block" && moved <= 4) {
+          const note = noteAt(point.x, point.y);
+          select(drag.index, event.shiftKey);
+          if (note) playSample(note);
+        }
+        if (kind === "select" && Math.abs(xToTime(point.x) - drag.origin) <= 0.02) {
+          pick = { kind: "time", time: Math.min(duration || 0, Math.max(0, drag.origin)) };
+          showGridLabel();
+        }
+        view.style.cursor = "";
+        drag = null;
+        showSegment();
+        draw();
+      });
+
+      window.addEventListener("resize", draw);
+
+      document.querySelector("#play").addEventListener("click", () => play(false));
+      document.querySelector("#play-roll").addEventListener("click", playRoll);
+      document.querySelector("#play-on").addEventListener("click", () => play(true));
+      document.querySelector("#stop").addEventListener("click", () => {
+        stopAt = null;
+        audio.pause();
+        stopRoll();
+        draw();
+      });
+      document.querySelector("#save").addEventListener("click", save);
+      document.querySelector("#add").addEventListener("click", addHit);
+      document.querySelector("#remove").addEventListener("click", removeHits);
+      document.querySelector("#subdivisions").addEventListener("change", (event) => {
+        const value = Math.round(Number(event.target.value));
+        subdivisions = Math.min(32, Math.max(2, value || 16));
+        event.target.value = String(subdivisions);
+        setDirty(true);
+        if (coarsened) {
+          spaceBetweenDownbeats(subdivisions);
+          showGridLabel();
+        } else if (corrected && anchorTime != null) {
+          const kept = downbeats.filter((time) => time < anchorTime - 0.001);
+          downbeats = kept.concat([anchorTime]);
+          applyFrom(downbeats.length - 1);
+          showGridLabel();
+        } else {
+          corrected = false;
+          rebuildGrid();
+        }
+        draw();
+      });
+      document.querySelector("#downbeat").addEventListener("click", () => {
+        if (pick) setDownbeat(pick.time);
+        else if (doc && doc.onsets[focus]) setDownbeat(doc.onsets[focus].time);
+      });
+      document.querySelector("#double").addEventListener("click", doubleGrid);
+      document.querySelector("#align").addEventListener("click", placeAtAttack);
+      document.querySelector("#analyse").addEventListener("click", reanalyse);
+
+      window.addEventListener("keydown", (event) => {
+        if (event.target.closest("input, textarea") && !(event.metaKey && event.key.toLowerCase() === "s")) return;
+        if (event.metaKey && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          save();
+          return;
+        }
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          select(Math.min(doc.onsets.length - 1, focus + 1), event.shiftKey);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          select(Math.max(0, focus - 1), event.shiftKey);
+        } else if (event.key === " ") {
+          event.preventDefault();
+          if (audio.paused) play(false);
+          else audio.pause();
+        } else if (event.key === "Backspace" || event.key === "Delete") {
+          event.preventDefault();
+          removeHits();
+        }
+      });
+
+      window.addEventListener("beforeunload", (event) => {
+        if (!dirty) return;
+        event.preventDefault();
+        event.returnValue = "";
+      });
+
+      fetch("/onsets")
+        .then((response) => response.json())
+        .then((payload) => {
+          doc = payload;
+          doc.onsets = doc.onsets || [];
+          const sourceName = (doc.source || "Onsets").split("/").pop();
+          document.querySelector("#title").textContent = sourceName;
+          document.title = sourceName;
+          document.querySelector("#source").textContent = doc.source || "";
+          if (doc.onsets[0]) pick = { kind: "note", time: doc.onsets[0].time };
+          restoreGrid();
+          render();
+          loadWave();
+          loadSamples();
+        });
+
+      async function loadSamples() {
+        rollContext = new AudioContext();
+        await Promise.all(NOTES.map(async (note) => {
+          const response = await fetch(`/samples/${note}.mp3`);
+          if (!response.ok) return;
+          const bytes = await response.arrayBuffer();
+          rollSamples[note] = await rollContext.decodeAudioData(bytes.slice(0));
+        }));
+        document.querySelector("#play-roll").disabled = !doc || !doc.onsets.length;
+      }
+
+      async function loadWave() {
+        const context = new AudioContext();
+        const bytes = await fetch("/audio").then((response) => response.arrayBuffer());
+        const buffer = await context.decodeAudioData(bytes.slice(0));
+        duration = buffer.duration;
+        const data = buffer.getChannelData(0);
+        const count = Math.ceil(data.length / samplesPerPeak);
+        peaks = new Float32Array(count * 2);
+        for (let index = 0; index < count; index += 1) {
+          const start = index * samplesPerPeak;
+          const end = Math.min(data.length, start + samplesPerPeak);
+          let min = 1;
+          let max = -1;
+          for (let sample = start; sample < end; sample += 1) {
+            const value = data[sample];
+            if (value < min) min = value;
+            if (value > max) max = value;
+          }
+          peaks[index * 2] = min;
+          peaks[index * 2 + 1] = max;
+        }
+        viewSpan = Math.min(8, duration || 8);
+        viewStart = 0;
+        context.close();
+        if (corrected && anchorTime != null) {
+          const kept = downbeats.filter((time) => time < anchorTime - 0.001);
+          downbeats = kept.concat([anchorTime]);
+          applyFrom(downbeats.length - 1);
+          showGridLabel();
+        } else {
+          rebuildGrid();
+        }
+        draw();
+      }
+    </script>
+  </body>
+</html>

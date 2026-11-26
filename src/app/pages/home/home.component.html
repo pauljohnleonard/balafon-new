@@ -3,9 +3,39 @@
   <span aria-hidden="true" class="canpress" (keydown)="top()" (click)="top()"
     >Projects</span
   >
+  <ng-container *ngFor="let crumb of crumbs(); let i = index">
+    <span class="crumb-gap">/</span>
+    <span class="canpress" (click)="openCrumb(i)">{{ crumb }}</span>
+  </ng-container>
+  <mat-button-toggle-group
+    class="sort"
+    [value]="sortMode"
+    (change)="setSort($event.value)"
+    hideSingleSelectionIndicator
+  >
+    <mat-button-toggle value="name">Name</mat-button-toggle>
+    <mat-button-toggle value="modified">Modified</mat-button-toggle>
+  </mat-button-toggle-group>
 
   <!-- <mat-toolbar color="primary"> </mat-toolbar> -->
   <span style="flex: 1 1 auto"></span>
+  <input
+    #onsetFile
+    type="file"
+    accept="application/json,.json"
+    hidden
+    (change)="importOnsets($event)"
+  />
+  <button
+    mat-icon-button
+    (click)="onsetFile.click()"
+    matTooltip="Import onsets"
+  >
+    <mat-icon>upload_file</mat-icon>
+  </button>
+  <button mat-icon-button (click)="addArrangement()" matTooltip="New arrangement">
+    <mat-icon>queue_music</mat-icon>
+  </button>
   <button mat-icon-button (click)="addSong()" matTooltip="New project">
     <mat-icon>add</mat-icon>
   </button>
@@ -28,13 +58,19 @@
             *matCellDef="let element"
             (click)="select(element)"
           >
-            {{ element.title || element }}
+            <mat-icon *ngIf="isArrangement(element)" class="kind-icon">queue_music</mat-icon>
+            {{ levelName(element) }}
           </td>
         </ng-container>
 
         <ng-container matColumnDef="owner">
           <th mat-header-cell *matHeaderCellDef>By</th>
           <td mat-cell *matCellDef="let element">{{ element.owner }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="modified">
+          <th mat-header-cell *matHeaderCellDef>Modified</th>
+          <td mat-cell *matCellDef="let element">{{ modifiedLabel(element) }}</td>
         </ng-container>
 
         <ng-container matColumnDef="edit">
@@ -51,35 +87,42 @@
             *matCellDef="let element"
             (click)="saveItem($event, element)"
           >
-            <mat-icon *ngIf="element.dirty && element.title" class="canpress"
+            <mat-icon *ngIf="canSave(element)" class="canpress"
               >cloud_upload</mat-icon
             >
           </td>
         </ng-container>
 
-        <ng-container matColumnDef="share">
+        <ng-container matColumnDef="more">
           <th mat-header-cell *matHeaderCellDef></th>
-          <td
-            class="canpress"
-            mat-cell
-            *matCellDef="let element"
-            (click)="shareLink($event, element)"
-          >
-            <mat-icon *ngIf="!element.dirty && element.title">share</mat-icon>
-          </td>
-        </ng-container>
-
-        <ng-container matColumnDef="delete">
-          <th mat-header-cell *matHeaderCellDef></th>
-          <td
-            class="canpress"
-            mat-cell
-            *matCellDef="let element"
-            (click)="deleteItem($event, element)"
-          >
-            <mat-icon *ngIf="!element.dirty && element.title"
-              >delete_forever</mat-icon
+          <td mat-cell *matCellDef="let element">
+            <button
+              mat-icon-button
+              *ngIf="canShare(element) || canDelete(element)"
+              [matMenuTriggerFor]="rowMenu"
+              (click)="$event.stopPropagation()"
+              matTooltip="More"
             >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #rowMenu="matMenu">
+              <button
+                mat-menu-item
+                *ngIf="canShare(element)"
+                (click)="shareLink($event, element)"
+              >
+                <mat-icon>share</mat-icon>
+                <span>Share</span>
+              </button>
+              <button
+                mat-menu-item
+                *ngIf="canDelete(element)"
+                (click)="deleteItem($event, element)"
+              >
+                <mat-icon>delete_forever</mat-icon>
+                <span>Bin</span>
+              </button>
+            </mat-menu>
           </td>
         </ng-container>
 

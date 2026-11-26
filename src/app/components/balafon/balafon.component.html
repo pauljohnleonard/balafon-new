@@ -51,6 +51,10 @@
         <button mat-menu-item [matMenuTriggerFor]="barlengthMenu">
           {{ pattern.ticksPerBar }} Beats per bar
         </button>
+        <button mat-menu-item [matMenuTriggerFor]="subdivisionMenu">
+          {{ pattern.barSubdivisions || 1 }}
+          {{ (pattern.barSubdivisions || 1) === 1 ? 'subdivision' : 'subdivisions' }}
+        </button>
         <button mat-menu-item [matMenuTriggerFor]="barsMenu">
           {{ pattern.nBars }} Bars
         </button>
@@ -69,6 +73,15 @@
         (click)="setBarlength(len)"
       >
         {{ len }}
+      </button>
+    </mat-menu>
+    <mat-menu #subdivisionMenu>
+      <button
+        mat-menu-item
+        *ngFor="let count of subdivisionChoices"
+        (click)="setSubdivisions(count)"
+      >
+        {{ count }}
       </button>
     </mat-menu>
     <mat-menu #barsMenu>
@@ -109,7 +122,8 @@
           aria-hidden="true"
           [ngClass]="{
             cell: true,
-            bar: row % pattern.ticksPerBar === 0
+            bar: row % pattern.ticksPerBar === 0,
+            tick: isSubdivision(row)
           }"
           (click)="toggle($event, row, col)"
           (keydown)="toggle($event, row, col)"
@@ -127,11 +141,15 @@
           ></div>
         </div>
       </ng-container>
+      <span class="bar-number" *ngIf="row % pattern.ticksPerBar === 0">{{
+        row / pattern.ticksPerBar + 1
+      }}</span>
     </div>
   </ng-container>
 </div>
 
 <div
+  #contextMenuTrigger="matMenuTrigger"
   style="visibility: hidden; position: fixed"
   [style.left]="contextMenuPosition.x"
   [style.top]="contextMenuPosition.y"
@@ -171,6 +189,14 @@
 
   <button mat-menu-item (click)="cutArea()">
     <span>Delete Area</span>
+  </button>
+
+  <button mat-menu-item (click)="cutRows()">
+    <span>Cut rows</span>
+  </button>
+
+  <button mat-menu-item (click)="doubleGrid()">
+    <span>Double grid</span>
   </button>
 
   <button mat-menu-item (click)="pasteArea()">

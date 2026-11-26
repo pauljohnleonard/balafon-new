@@ -1,0 +1,157 @@
+<balafon-toolbar [showBack]="showBack" (back)="goBack()"></balafon-toolbar>
+<div class="page" *ngIf="arrangement">
+  <mat-toolbar class="bar">
+    <input class="plain-field title" type="text" [formControl]="title" placeholder="Folder/Name" />
+    <span class="spacer"></span>
+    <mat-slider max="180" min="40" step="1">
+      <input
+        [value]="arrangement.bpm"
+        matSliderThumb
+        (valueChange)="setBpm($event)"
+      />
+    </mat-slider>
+    <span class="bpm">{{ arrangement.bpm }}</span>
+    <button mat-icon-button (click)="play()" matTooltip="Play arrangement">
+      <mat-icon>{{ playing ? 'stop' : 'play_arrow' }}</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      (click)="saveItem()"
+      matTooltip="Save to cloud"
+      *ngIf="canSave()"
+    >
+      <mat-icon>cloud_upload</mat-icon>
+    </button>
+  </mat-toolbar>
+
+  <div class="lanes">
+    <div class="lane" *ngFor="let lane of arrangement.lanes; let laneIndex = index">
+      <div class="lane-head">
+        <span>Lane {{ laneIndex + 1 }}</span>
+        <button
+          mat-icon-button
+          (click)="toggleMix(laneIndex)"
+          matTooltip="Lane sound"
+        >
+          <mat-icon>more_vert</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          *ngIf="arrangement.lanes.length > 2"
+          (click)="removeLane(laneIndex)"
+          matTooltip="Remove lane"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          [matMenuTriggerFor]="linkMenu"
+          (click)="refreshLinks()"
+          matTooltip="Add to lane"
+        >
+          <mat-icon>add</mat-icon>
+        </button>
+        <mat-menu #linkMenu="matMenu">
+          <button mat-menu-item (click)="addRest(laneIndex)">Silence</button>
+          <button mat-menu-item disabled *ngIf="!linkNodes.length">No saved parts</button>
+          <ng-container *ngTemplateOutlet="linkTree; context: { $implicit: linkNodes, laneIndex: laneIndex }"></ng-container>
+        </mat-menu>
+        <div class="mat-elevation-z8 popup" *ngIf="mixLane === laneIndex">
+          <select
+            class="plain-field lane-instrument"
+            (change)="setLaneInstrument(lane, $event)"
+          >
+            <option value="" [selected]="!lane.instrument">Part</option>
+            <option
+              *ngFor="let inst of instruments"
+              [value]="inst.name"
+              [selected]="lane.instrument === inst.name"
+            >
+              {{ inst.name }}
+            </option>
+          </select>
+          <div mat-menu-item>
+            <mat-icon>volume_mute</mat-icon>
+            <mat-slider max="1" min="0" step="0.02">
+              <input
+                [value]="laneVolume(lane)"
+                matSliderThumb
+                (valueChange)="setLaneVolume(lane, $event)"
+              />
+            </mat-slider>
+          </div>
+          <div mat-menu-item>
+            <mat-icon svgIcon="pan-horizontal"></mat-icon>
+            <mat-slider max="1" min="-1" step="0.05">
+              <input
+                [value]="lanePan(lane)"
+                matSliderThumb
+                (valueChange)="setLanePan(lane, $event)"
+              />
+            </mat-slider>
+          </div>
+        </div>
+      </div>
+      <div class="stack">
+        <div
+          class="clip"
+          *ngFor="let clip of lane.clips; let clipIndex = index"
+          [class.rest]="isRest(clip)"
+          [class.current]="active[laneIndex] === clipIndex"
+        >
+          <span class="clip-name" *ngIf="!isRest(clip)" [title]="clipName(clip) + ' (' + clipBars(clip) + ')'">{{ clipName(clip) }}</span>
+          <span class="clip-bars" *ngIf="!isRest(clip) && clipBars(clip)">({{ clipBars(clip) }})</span>
+          <label *ngIf="isRest(clip)">
+            Silence (<input
+              type="number"
+              min="1"
+              [value]="clip.bars"
+              (change)="setBars(clip, $event)"
+            />)
+          </label>
+          <label *ngIf="!isRest(clip)">
+            ×
+            <input
+              type="number"
+              min="1"
+              [value]="clip.loops"
+              (change)="setLoops(clip, $event)"
+            />
+          </label>
+          <button mat-icon-button (click)="removeClip(laneIndex, clipIndex)" matTooltip="Remove">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      class="add-lane"
+      *ngIf="arrangement.lanes.length < 3"
+      (click)="addLane()"
+      matTooltip="Add lane"
+    >
+      <mat-icon>add_circle</mat-icon>
+    </button>
+  </div>
+
+  <ng-template #linkTree let-nodes let-laneIndex="laneIndex">
+    <ng-container *ngFor="let node of nodes">
+      <button
+        mat-menu-item
+        *ngIf="node.song"
+        (click)="chooseLink(laneIndex, node)"
+      >
+        {{ node.name }}
+      </button>
+      <ng-container *ngIf="node.children">
+        <button mat-menu-item [matMenuTriggerFor]="branch">{{ node.name }}</button>
+        <mat-menu #branch="matMenu">
+          <ng-container
+            *ngTemplateOutlet="linkTree; context: { $implicit: node.children, laneIndex: laneIndex }"
+          ></ng-container>
+        </mat-menu>
+      </ng-container>
+    </ng-container>
+  </ng-template>
+</div>

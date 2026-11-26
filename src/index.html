@@ -3,6 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <title>Balafon</title>
+    <script>
+      if (navigator.serviceWorker) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) {
+            reg.unregister();
+          });
+        });
+      }
+      if (window.caches) {
+        caches.keys().then(function (keys) {
+          keys.forEach(function (key) {
+            caches.delete(key);
+          });
+        });
+      }
+    </script>
     <base href="/" />
 
     <link rel="manifest" href="assets/manifest.json" />

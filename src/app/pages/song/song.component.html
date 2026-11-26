@@ -5,12 +5,22 @@
       class="plain-field title"
       type="text"
       [formControl]="title"
-      matTooltip="Edit title"
+      placeholder="Folder/Name"
+      matTooltip="Use / for each level, such as Gandayena/tune"
     />
 
     <span class="spacer"></span>
 
     <input class="plain-field count-in" type="text" [formControl]="countIn" />
+
+    <button
+      mat-icon-button
+      (click)="renderWav()"
+      matTooltip="Render WAV"
+      [disabled]="rendering"
+    >
+      <mat-icon>download</mat-icon>
+    </button>
 
     <button
       mat-icon-button
@@ -32,12 +42,62 @@
   </mat-toolbar>
 
   <div class="balafon-container">
-    <ng-container *ngFor="let pattern of ensemble.patterns">
-      <balafon-app [ensembleComponent]="this" [pattern]="pattern"></balafon-app>
+    <ng-container *ngFor="let slot of ensemble.patterns">
+      <balafon-app
+        *ngIf="resolve(slot) as pattern"
+        [ensembleComponent]="this"
+        [pattern]="pattern"
+        [slot]="slot"
+        [source]="sourceOf(slot)"
+      ></balafon-app>
+      <div class="missing-part" *ngIf="!resolve(slot)">
+        <span>Missing part</span>
+        <button mat-icon-button (click)="removeSlot(slot)" matTooltip="Delete">
+          <mat-icon>delete</mat-icon>
+        </button>
+      </div>
     </ng-container>
 
     <button mat-icon-button (click)="addBalafon()" matTooltip="Add looper">
       <mat-icon>add_circle</mat-icon>
     </button>
+
+    <button
+      mat-icon-button
+      [matMenuTriggerFor]="linkMenu"
+      (click)="refreshLinks()"
+      matTooltip="Use a saved part"
+    >
+      <mat-icon>link</mat-icon>
+    </button>
+    <mat-menu #linkMenu="matMenu">
+      <button mat-menu-item disabled *ngIf="!linkNodes.length">
+        No saved parts to use
+      </button>
+      <ng-container
+        *ngTemplateOutlet="linkTree; context: { $implicit: linkNodes }"
+      ></ng-container>
+    </mat-menu>
+    <ng-template #linkTree let-nodes>
+      <ng-container *ngFor="let node of nodes">
+        <button
+          mat-menu-item
+          *ngIf="node.song"
+          (click)="chooseLink(node)"
+        >
+          {{ node.name }}
+        </button>
+        <ng-container *ngIf="node.children">
+          <button mat-menu-item [matMenuTriggerFor]="branch">
+            {{ node.name }}
+          </button>
+          <mat-menu #branch="matMenu">
+            <ng-container
+              *ngTemplateOutlet="linkTree; context: { $implicit: node.children }"
+            ></ng-container>
+          </mat-menu>
+        </ng-container>
+      </ng-container>
+    </ng-template>
   </div>
 </div>

@@ -5,6 +5,7 @@ import { AppComponent } from './app.component';
 import { MatIconModule } from '@angular/material/icon';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSliderModule } from '@angular/material/slider';
 
 import { AppRoutingModule } from './app-routing.module';
@@ -16,6 +17,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { HomeComponent } from './pages/home/home.component';
 import { SongComponent } from './pages/song/song.component';
+import { ArrangementComponent } from './pages/arrangement/arrangement.component';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatListModule } from '@angular/material/list';
@@ -36,6 +38,7 @@ import { provideStorage, getStorage } from '@angular/fire/storage';
     ToolbarComponent,
     HomeComponent,
     SongComponent,
+    ArrangementComponent,
     TransportComponent,
   ],
   imports: [
@@ -47,6 +50,7 @@ import { provideStorage, getStorage } from '@angular/fire/storage';
     HttpClientModule,
     MatSliderModule,
     MatButtonModule,
+    MatButtonToggleModule,
     MatIconModule,
     MatSliderModule,
     MatIconModule,

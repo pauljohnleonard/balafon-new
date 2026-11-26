@@ -3,6 +3,8 @@ import { inject, Injectable } from '@angular/core';
 import { Auth, User, user } from '@angular/fire/auth';
 import { Router } from '@angular/router';
 
+const SUPER_USER = 'pauljohnleonard@gmail.com';
+
 @Injectable({
   providedIn: 'root',
 })
@@ -47,5 +49,19 @@ export class AuthService {
 
   logout() {
     this.auth.signOut();
+  }
+
+  get isSuperUser(): boolean {
+    return (this.user?.email || '').toLowerCase() === SUPER_USER;
+  }
+
+  canControl(owner?: string): boolean {
+    if (!this.user) {
+      return false;
+    }
+    if (this.isSuperUser) {
+      return true;
+    }
+    return !owner || owner === this.user.displayName;
   }
 }

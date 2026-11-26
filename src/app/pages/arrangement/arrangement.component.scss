@@ -1,0 +1,152 @@
+.bar {
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.title {
+  flex: 1 1 120px;
+  max-width: 320px;
+  min-width: 0;
+}
+
+.bpm {
+  min-width: 2.5rem;
+}
+
+.lanes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+}
+
+.lane {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lane-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+.lane-head > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lane-head button,
+.add-lane {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.clip button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.clip button mat-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.popup {
+  background-color: white;
+  position: absolute;
+  top: 40px;
+  left: 0;
+  z-index: 4;
+  width: 100%;
+  min-width: 180px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.lane-instrument {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.popup mat-slider {
+  width: 100%;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.clip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-bottom: none;
+  background: rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.clip:last-child {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.clip.rest {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(0, 0, 0, 0.05) 6px,
+    rgba(0, 0, 0, 0.05) 7px
+  );
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.clip.current {
+  border-color: #1565c0;
+  background: rgba(21, 101, 192, 0.12);
+}
+
+.clip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-bars {
+  flex: 0 0 auto;
+}
+
+.clip label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.clip input {
+  width: 1.7rem;
+}
+
+.add-lane {
+  margin-top: 4px;
+}

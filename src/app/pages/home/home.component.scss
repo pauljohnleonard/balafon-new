@@ -9,3 +9,37 @@
 .list {
   width: 100%;
 }
+
+.sort {
+  margin-left: 16px;
+}
+
+.kind-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.crumb-gap {
+  margin: 0 6px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.mat-column-more {
+  width: 48px;
+  padding-right: 8px;
+  text-align: right;
+}
+
+.mat-column-modified {
+  white-space: nowrap;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+@media (max-width: 600px) {
+  .mat-column-modified {
+    display: none;
+  }
+}

@@ -1,5 +1,5 @@
 import { Injectable, NgZone } from '@angular/core';
-import { Ensemble } from '../model/model';
+import { Arrangement, Ensemble, isPatternRef } from '../model/model';
 import { StorageService } from './storage.service';
 import { UidService } from './uid.service';
 import { BehaviorSubject, AsyncSubject, Subject } from 'rxjs';
@@ -15,6 +15,8 @@ const metroLookup = { X: 0, x: 1, '.': null, o: 2 };
 })
 export class EnsembleService {
   list: Ensemble[];
+  arrangements: Arrangement[] = [];
+  arrangement: Arrangement;
   ensemble: Ensemble;
   ticker$ = new BehaviorSubject<any>(null);
   playing: any;
@@ -39,7 +41,9 @@ export class EnsembleService {
     window.onbeforeunload = (event) => {
       //   alert(' Before leave');
 
-      const unsaved = this.list.find((e) => e.dirty);
+      const unsaved =
+        this.list.find((e) => e.dirty) ||
+        (this.arrangements || []).find((item) => item.dirty);
       if (!unsaved) {
         return null;
       }
@@ -70,6 +74,7 @@ export class EnsembleService {
   async reload() {
     // TODO check for unsaved
     this.list = await this.storage.list();
+    this.arrangements = this.storage.arrangements || [];
     this.ready$.next(true);
     this.ready$.complete();
     this.loadMetro();
@@ -102,12 +107,70 @@ export class EnsembleService {
 
   newEnsemble() {
     this.ensemble = Ensemble.create();
-    this.ensemble.owner = this.auth.user.displayName;
+    if (this.auth.user) {
+      this.ensemble.owner = this.auth.user.displayName;
+    }
     this.list.push(this.ensemble);
     this.touchList();
   }
 
+  newArrangement() {
+    this.arrangement = Arrangement.create();
+    if (this.auth.user) {
+      this.arrangement.owner = this.auth.user.displayName;
+    }
+    this.arrangements.push(this.arrangement);
+    this.arrangements = this.arrangements.slice();
+  }
+
+  async deleteArrangement(element: Arrangement) {
+    if (!this.auth.user) {
+      this.snack.open('Log in to save to Firebase', 'OK', { duration: 3000 });
+      return;
+    }
+    if (!this.auth.canControl(element.owner)) {
+      this.snack.open('You cannot change that arrangement', 'OK', { duration: 3000 });
+      return;
+    }
+    element.title = `_/${element.title}`;
+    await this.saveArrangement(element);
+    this.arrangements = this.arrangements.slice();
+  }
+
+  async saveArrangement(arrangement?: Arrangement): Promise<boolean> {
+    arrangement = arrangement || this.arrangement;
+    if (!this.auth.user) {
+      this.snack.open('Log in to save to Firebase', 'OK', { duration: 3000 });
+      return false;
+    }
+    if (!this.auth.canControl(arrangement.owner)) {
+      this.snack.open('You cannot change that arrangement', 'OK', { duration: 3000 });
+      return false;
+    }
+    if (!arrangement.key) {
+      arrangement.key = this.uuid.generatePushID();
+    }
+    const existing = this.storage.itemMap[arrangement.key];
+    const path =
+      existing?.fullPath || `${this.auth.user.uid}/${arrangement.key}.json`;
+    if (!arrangement.owner || !this.auth.isSuperUser) {
+      arrangement.owner = this.auth.user.displayName;
+    }
+    arrangement.dirty = false;
+    arrangement.updatedAt = new Date();
+    await this.storage.upload(arrangement, path);
+    return true;
+  }
+
   async deleteItem(element: Ensemble) {
+    if (!this.auth.user) {
+      this.snack.open('Log in to save to Firebase', 'OK', { duration: 3000 });
+      return;
+    }
+    if (!this.auth.canControl(element.owner)) {
+      this.snack.open('You cannot change that song', 'OK', { duration: 3000 });
+      return;
+    }
     const ii = this.list.indexOf(element);
 
     element.title = `_/${element.title}`;
@@ -115,16 +178,34 @@ export class EnsembleService {
     this.touchList();
   }
 
-  async saveItem(ensemble?: Ensemble) {
+  async saveItem(ensemble?: Ensemble): Promise<boolean> {
     ensemble = ensemble || this.ensemble;
+    if (!this.auth.user) {
+      this.snack.open('Log in to save to Firebase', 'OK', { duration: 3000 });
+      return false;
+    }
+    if (!this.auth.canControl(ensemble.owner)) {
+      this.snack.open('You cannot change that song', 'OK', { duration: 3000 });
+      return false;
+    }
     if (!ensemble.key) {
       ensemble.key = this.uuid.generatePushID();
     }
+    for (const slot of ensemble.patterns || []) {
+      if (!isPatternRef(slot) && !slot.key) {
+        slot.key = this.uuid.generatePushID();
+      }
+    }
     const userId = this.auth.user.uid;
-    ensemble.owner = this.auth.user.displayName;
+    const existing = this.storage.itemMap[ensemble.key];
+    const path = existing?.fullPath || `${userId}/${ensemble.key}.json`;
+    if (!ensemble.owner || !this.auth.isSuperUser) {
+      ensemble.owner = this.auth.user.displayName;
+    }
     ensemble.dirty = false;
     ensemble.updatedAt = new Date();
-    await this.storage.upload(ensemble, `${userId}/${ensemble.key}.json`);
+    await this.storage.upload(ensemble, path);
+    return true;
   }
 
   stop() {

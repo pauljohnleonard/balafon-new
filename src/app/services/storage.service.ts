@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Storage } from '@angular/fire/storage';
 import { HttpClient } from '@angular/common/http';
-import { Ensemble } from '../model/model';
+import { Arrangement, Ensemble, isArrangement } from '../model/model';
 import {
   ref,
   uploadBytes,
@@ -9,6 +9,7 @@ import {
   StorageReference,
   ListResult,
   getDownloadURL,
+  getMetadata,
 } from 'firebase/storage';
 
 @Injectable({
@@ -16,6 +17,8 @@ import {
 })
 export class StorageService {
   itemMap = {};
+  modified = new Map<string, number>();
+  arrangements: Arrangement[] = [];
 
   storageRef: StorageReference;
   loading = false;
@@ -44,6 +47,7 @@ export class StorageService {
 
   async list(): Promise<Ensemble[]> {
     this.loading = true;
+    this.arrangements = [];
     const ensembleList: Ensemble[] = [] as any;
     const storageRef = ref(this.storage, ''); // <-- fixed here
 
@@ -72,9 +76,27 @@ export class StorageService {
     item: StorageReference,
     ensembleList: Ensemble[]
   ): Promise<void> {
-    const url = await getDownloadURL(item);
-    const ensemble = await this.http.get<Ensemble>(url).toPromise();
+    const [url, meta] = await Promise.all([
+      getDownloadURL(item),
+      getMetadata(item).catch(() => null),
+    ]);
+    const ensemble = await this.http.get<any>(url).toPromise();
     this.itemMap[ensemble.key] = item;
+    const updated = meta && meta.updated ? new Date(meta.updated).getTime() : 0;
+    if (ensemble.key && Number.isFinite(updated)) {
+      this.modified.set(ensemble.key, updated);
+    }
+    if (isArrangement(ensemble)) {
+      const lanes = Array.isArray(ensemble.lanes) ? ensemble.lanes.slice(0, 3) : [];
+      while (lanes.length < 2) {
+        lanes.push({ clips: [] });
+      }
+      ensemble.lanes = lanes;
+      ensemble.bpm = ensemble.bpm || 120;
+      ensemble.ticksPerBeat = ensemble.ticksPerBeat || 4;
+      this.arrangements.push(ensemble);
+      return;
+    }
     ensembleList.push(ensemble);
   }
 }

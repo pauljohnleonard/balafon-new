@@ -3,6 +3,7 @@ import { Routes, RouterModule } from '@angular/router';
 
 import { HomeComponent } from './pages/home/home.component';
 import { SongComponent } from './pages/song/song.component';
+import { ArrangementComponent } from './pages/arrangement/arrangement.component';
 
 const routes: Routes = [
   {
@@ -18,6 +19,14 @@ const routes: Routes = [
   {
     path: 'song/:key',
     component: SongComponent,
+  },
+  {
+    path: 'arrangement',
+    component: ArrangementComponent,
+  },
+  {
+    path: 'arrangement/:key',
+    component: ArrangementComponent,
   },
   { path: '**', component: HomeComponent },
 ];

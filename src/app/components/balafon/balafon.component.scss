@@ -111,6 +111,17 @@ tr {
   border-right: 1px solid grey;
 }
 
+.bar-number {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 6px;
+  font-size: 11px;
+  line-height: 20px;
+  color: rgba(0, 0, 0, 0.35);
+  user-select: none;
+  pointer-events: none;
+}
+
 .dot {
   width: 12px;
   height: 12px;
